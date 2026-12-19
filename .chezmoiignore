@@ -1,0 +1,4 @@
+{{ if eq .chezmoi.os "android" }}
+.config/mimeapps.list
+.config/systemd/**
+{{ end }}

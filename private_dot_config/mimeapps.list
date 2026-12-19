@@ -1,0 +1,13 @@
+[Default Applications]
+x-scheme-handler/claude-cli=claude-code-url-handler.desktop
+application/pdf=google-chrome.desktop
+text/html=google-chrome.desktop
+x-scheme-handler/http=google-chrome.desktop
+x-scheme-handler/https=google-chrome.desktop
+x-scheme-handler/about=google-chrome.desktop
+x-scheme-handler/unknown=google-chrome.desktop
+
+[Added Associations]
+video/mp4=google-chrome.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=code.desktop;
+image/jpeg=imv-dir.desktop;
