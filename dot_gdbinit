@@ -1,0 +1,2 @@
+# early init @ ~/.config/gdb/gdbearlyinit
+set debuginfod enabled off

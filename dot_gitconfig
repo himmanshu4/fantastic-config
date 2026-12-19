@@ -1,0 +1,18 @@
+[user]
+	name = himanshu
+	email = 77191140+himmanshu4@users.noreply.github.com
+	signingkey = 9252A39084122DF0
+[safe]
+	directory = /home/himanshu/workDesk/sem5/OSLAB/xv6/xv6-public
+	directory = /opt/flutter
+	directory = /opt/flutter
+[init]
+	defaultBranch = main
+[http]
+	proxy = 
+[commit]
+	gpgsign = false
+[tag]
+	gpgSign = true
+[core]
+	editor = nvim
