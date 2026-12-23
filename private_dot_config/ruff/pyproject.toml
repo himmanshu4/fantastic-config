@@ -1,0 +1,7 @@
+[tool.ruff]
+line-length = 85
+target-version = "py311"
+
+[tool.ruff.lint]
+# This ensures 'tac' (and others) won't be deleted by auto-fix
+ignore = ["F401"]

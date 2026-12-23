@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Local neural-network command-duration estimator for the interactive shell."""
+
+import csv
+import hashlib
+import json
+import math
+import os
+import random
+import shlex
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATE = Path.home() / ".local/state/starship-eta/model.json"
+SAMPLES = Path.home() / ".local/state/starship-eta/history.csv"
+HIDDEN = 16
+
+
+def load():
+    try:
+        model = json.loads(STATE.read_text())
+        if model.get("kind") == "embedding-nn-v1":
+            return model
+    except (OSError, ValueError):
+        pass
+    return {
+        "kind": "embedding-nn-v1",
+        "n": 0,
+        "hidden_bias": [0.0] * HIDDEN,
+        "output_weights": [0.05] * HIDDEN,
+        "output_bias": math.log1p(10),
+        "embeddings": {},
+    }
+
+
+def features(command, cwd):
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    if not words:
+        return []
+    result = ["exe:" + words[0], "cwd:" + cwd]
+    result += [f"word:{index}:{word}" for index, word in enumerate(words[1:9], 1)]
+    return list(dict.fromkeys(result))
+
+
+def initial_embedding(name):
+    seed = int.from_bytes(hashlib.blake2s(name.encode(), digest_size=8).digest(), "big")
+    generator = random.Random(seed)
+    return [generator.uniform(-0.05, 0.05) for _ in range(HIDDEN)]
+
+
+def forward(model, feats, create=False):
+    vectors = []
+    for feature in feats:
+        vector = model["embeddings"].get(feature)
+        if vector is None:
+            vector = initial_embedding(feature)
+            if create:
+                model["embeddings"][feature] = vector
+        vectors.append(vector)
+    count = max(1, len(vectors))
+    hidden = []
+    for index in range(HIDDEN):
+        value = model["hidden_bias"][index]
+        value += sum(vector[index] for vector in vectors) / count
+        hidden.append(math.tanh(value))
+    score = model["output_bias"] + sum(
+        weight * value for weight, value in zip(model["output_weights"], hidden)
+    )
+    return max(0.1, min(86400.0, math.expm1(score))), hidden
+
+
+def duration_text(seconds):
+    if seconds < 60:
+        return f"{seconds:.0f}s"
+    if seconds < 3600:
+        return f"{int(seconds // 60)}m {int(seconds % 60):02d}s"
+    return f"{int(seconds // 3600)}h {int(seconds % 3600 // 60):02d}m"
+
+
+def save(model):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=STATE.parent, prefix="model.")
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(model, stream, separators=(",", ":"))
+        os.chmod(name, 0o600)
+        os.replace(name, STATE)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def save_sample(command, cwd, duration):
+    SAMPLES.parent.mkdir(parents=True, exist_ok=True)
+    new_file = not SAMPLES.exists()
+    with SAMPLES.open("a", newline="") as stream:
+        writer = csv.writer(stream)
+        if new_file:
+            writer.writerow(["timestamp_utc", "cwd", "command", "duration_seconds"])
+        writer.writerow([
+            datetime.now(timezone.utc).isoformat(), cwd, command, f"{duration:.6f}"
+        ])
+    os.chmod(SAMPLES, 0o600)
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] not in {"predict", "learn"}:
+        raise SystemExit("usage: starship-eta predict CWD | learn CWD SECONDS")
+    command = sys.stdin.read().rstrip("\n")
+    model = load()
+    feats = features(command, sys.argv[2])
+    if sys.argv[1] == "predict":
+        if model["n"] < 3:
+            print(f"ETA learning ({model['n']}/3 samples)")
+        else:
+            prediction, _ = forward(model, feats)
+            print("estimated " + duration_text(prediction))
+        return
+
+    actual = max(0.0, min(86400.0, float(sys.argv[3])))
+    predicted, hidden = forward(model, feats, create=True)
+    error = math.log1p(actual) - math.log1p(predicted)
+    rate = 0.08 / math.sqrt(1.0 + model["n"] / 50.0)
+    old_output_weights = model["output_weights"][:]
+    model["output_bias"] += rate * error
+    for index in range(HIDDEN):
+        model["output_weights"][index] += rate * error * hidden[index]
+        hidden_gradient = error * old_output_weights[index] * (1.0 - hidden[index] ** 2)
+        model["hidden_bias"][index] += rate * hidden_gradient
+        for feature in feats:
+            model["embeddings"][feature][index] += (
+                rate * hidden_gradient / max(1, len(feats))
+            )
+    model["n"] += 1
+    save_sample(command, sys.argv[2], actual)
+    save(model)
+
+
+if __name__ == "__main__":
+    main()
